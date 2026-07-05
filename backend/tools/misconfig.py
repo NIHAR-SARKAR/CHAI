@@ -1,20 +1,31 @@
-"""Security Misconfiguration testing tools module."""
+"""Security Misconfiguration testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP A05:2021 – Security Misconfiguration)
+- research/standards/README.md (CIS Controls, NIST CSF)
+- research/network_security/README.md (CORS, security headers, Zero Trust)
+- research/vulnerabilities/README.md (CWE-942, CWE-209, CWE-200, CWE-693)
+"""
 import logging
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class MisconfigTools(BaseTool):
+class MisconfigTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "misconfig"
 
     @property
     def description(self) -> str:
-        return "Security misconfiguration testing (CORS, verbose errors, debug endpoints, headers)"
+        return (
+            "Security misconfiguration testing (KB-aligned). "
+            "OWASP A05: CORS, verbose errors, debug endpoints, security headers."
+        )
 
     async def run_misconfig(self, session_id: str, target: str, test_type: str = "cors", **kwargs) -> Dict[str, Any]:
         """Run security misconfiguration tests."""
@@ -71,7 +82,7 @@ class MisconfigTools(BaseTool):
 
                 if acao and ("evil.com" in headers or "null" in headers):
                     if acc:
-                        findings.append(Finding(
+                        f = Finding(
                             session_id=session_id,
                             attack_type="cors_misconfiguration",
                             confidence=0.95,
@@ -81,9 +92,10 @@ class MisconfigTools(BaseTool):
                             cvss_score=6.1,
                             severity="medium",
                             remediation="Whitelist specific origins; never reflect arbitrary origins with credentials",
-                        ))
+                        )
+                        findings.append(self.enrich_finding(f, attack_type="cors_misconfiguration"))
                     else:
-                        findings.append(Finding(
+                        f = Finding(
                             session_id=session_id,
                             attack_type="cors_misconfiguration",
                             confidence=0.8,
@@ -93,10 +105,11 @@ class MisconfigTools(BaseTool):
                             cvss_score=3.7,
                             severity="low",
                             remediation="Whitelist specific origins instead of reflecting arbitrary ones",
-                        ))
+                        )
+                        findings.append(self.enrich_finding(f, attack_type="cors_misconfiguration"))
 
         if not findings:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="cors_policy",
                 confidence=0.9,
@@ -105,7 +118,8 @@ class MisconfigTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="cors_misconfiguration"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -136,7 +150,7 @@ class MisconfigTools(BaseTool):
                     "sql", "mysql", "postgres", "sqlite",
                 ]
                 if any(ind in stdout for ind in stack_indicators):
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="verbose_errors",
                         confidence=0.85,
@@ -146,10 +160,11 @@ class MisconfigTools(BaseTool):
                         cvss_score=5.3,
                         severity="medium",
                         remediation="Return generic error messages to clients; log details server-side only",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="verbose_errors"))
 
         if not findings:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="verbose_errors",
                 confidence=0.9,
@@ -158,7 +173,8 @@ class MisconfigTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="verbose_errors"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -188,7 +204,7 @@ class MisconfigTools(BaseTool):
                     exposed.append(f"{path} (HTTP {code})")
 
         if exposed:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="debug_endpoints_exposed",
                 confidence=0.9,
@@ -198,9 +214,10 @@ class MisconfigTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Disable or restrict debug/actuator endpoints in production",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="debug_endpoints_exposed"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="debug_endpoints_exposed",
                 confidence=0.95,
@@ -209,7 +226,8 @@ class MisconfigTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="debug_endpoints_exposed"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -236,7 +254,7 @@ class MisconfigTools(BaseTool):
             missing = [h for h in required if h not in headers]
 
             if missing:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="missing_security_headers",
                     confidence=0.9,
@@ -246,9 +264,10 @@ class MisconfigTools(BaseTool):
                     cvss_score=3.7,
                     severity="low",
                     remediation="Add all recommended security headers (HSTS, CSP, X-Frame-Options, etc.)",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="missing_security_headers"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="security_headers",
                     confidence=1.0,
@@ -257,6 +276,7 @@ class MisconfigTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="missing_security_headers"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}

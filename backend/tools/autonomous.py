@@ -1,5 +1,5 @@
 """
-run_autonomous_scan — top-level MCP tool.
+run_autonomous_scan — top-level MCP tool (KB-aligned edition).
 External clients (CHAI or any MCP client) call this ONCE
 and get a complete pentest result back.
 The internal AI planner + execution loop handle everything.
@@ -21,18 +21,14 @@ async def run_autonomous_scan(
 ) -> dict:
     """
     Fully autonomous pentest:
-    1. AI plans each phase
+    1. AI plans each phase (with KB graph pre-filter if enabled)
     2. Local loop executes tools (no LLM mid-chain)
     3. AI evaluates — continue or stop
     4. Repeat until done or max_phases
-    5. Optionally generate AI-narrated report
+    5. Optionally generate AI-narrated report enriched with KB references
 
     Returns: {phases_completed, total_findings, risk_score, report_path?}
     """
-    # provider_override allows swapping LLM per-scan without config change
-    # (e.g. test with Claude on one scan, GPT-4.1 on another)
-    # Implementation: pass to provider_factory when initializing execution_loop
-
     from app_context import get_context  # singleton holding all initialized objects
     ctx = get_context()
 
@@ -55,9 +51,17 @@ async def run_autonomous_scan(
     if generate_report:
         digest = await ctx.tools["analyze"].build_planner_digest(session_id)
         narrative = await planner.summarize_for_report(session_id, digest)
+
+        # Pass KB components to ReportTools for enriched output
         reporter = ReportTools(
-            ctx.session_manager, ctx.process_controller, ctx.safety_policy, ctx.audit_logger,
+            ctx.session_manager,
+            ctx.process_controller,
+            ctx.safety_policy,
+            ctx.audit_logger,
             getattr(ctx, "fallback_engine", None),
+            graph_db=ctx.graph_db,
+            vector_search=getattr(ctx, "vector_search", None),
+            kb_path=ctx.config.paths.kb_path,
         )
         report_path = await reporter.generate_report(
             session_id=session_id,

@@ -9,12 +9,15 @@ logger = logging.getLogger(__name__)
 class BaseTool(ABC):
     """Base class for all security tools."""
 
-    def __init__(self, session_manager, process_controller, safety_policy, audit_logger, fallback_engine=None):
+    def __init__(self, session_manager, process_controller, safety_policy, audit_logger, fallback_engine=None, graph_db=None, vector_search=None, kb_path=None):
         self._session = session_manager
         self._process = process_controller
         self._safety = safety_policy
         self._audit = audit_logger
         self._fallback = fallback_engine
+        self._graph_db = graph_db
+        self._vector_search = vector_search
+        self._kb_path = kb_path
 
     @property
     @abstractmethod

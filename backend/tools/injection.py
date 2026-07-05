@@ -1,4 +1,10 @@
-"""Injection testing tools module."""
+"""Injection testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP A03:2021 – Injection)
+- research/vulnerabilities/README.md (CWE-89, CWE-943, CWE-78, CWE-1336, CWE-611)
+- research/attack_frameworks/README.md (MITRE ATT&CK T1190, T1059)
+"""
 import logging
 import json
 import tempfile
@@ -6,17 +12,22 @@ import os
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
-class InjectionTools(BaseTool):
+
+class InjectionTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "injection"
 
     @property
     def description(self) -> str:
-        return "Injection vulnerability testing tools (SQLi, NoSQLi, Command, SSTI, XXE)"
+        return (
+            "Injection vulnerability testing tools (KB-aligned). "
+            "OWASP A03: SQLi, NoSQLi, Command, SSTI, XXE with CWE/CAPEC/ATT&CK mappings."
+        )
 
     async def run_injection(self, session_id: str, target: str, injection_type: str = "sqli", **kwargs) -> Dict[str, Any]:
         if injection_type == "sqli":
@@ -46,13 +57,14 @@ class InjectionTools(BaseTool):
                 stdout = result.get("stdout", "").lower()
                 error_indicators = ["sql", "mysql", "sqlite", "postgres", "oracle", "syntax error", "unexpected"]
                 if any(ind in stdout for ind in error_indicators):
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id, attack_type="sqli", confidence=0.85,
                         endpoint=test_url, parameter=param,
                         evidence=f"SQL error leaked for payload: {payload}",
                         status="confirmed", cvss_score=9.8, severity="critical",
                         remediation="Use parameterized queries / prepared statements",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="sqli"))
         raw["manual_tests"] = manual_results
         auth_header = kwargs.get("auth_header", "")
         sqlmap_cmd = f"sqlmap -u '{target}/users?id=1' --batch --level=3 --risk=2 --flush-session"
@@ -63,13 +75,14 @@ class InjectionTools(BaseTool):
         if sqlmap_result.get("returncode") == 0:
             stdout = sqlmap_result.get("stdout", "").lower()
             if "sqlmap identified" in stdout or "is vulnerable" in stdout:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id, attack_type="sqli", confidence=0.95,
                     endpoint=f"{target}/users?id=1",
                     evidence="SQLMap confirmed SQL injection vulnerability",
                     status="confirmed", cvss_score=9.8, severity="critical",
                     remediation="Use parameterized queries / prepared statements",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="sqli"))
         post_url = kwargs.get("post_url", f"{target}/login")
         post_data = '{"username":"*","password":"test"}'
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
@@ -81,13 +94,14 @@ class InjectionTools(BaseTool):
             raw["sqlmap_post"] = post_result
             if post_result.get("returncode") == 0:
                 if "sqlmap identified" in post_result.get("stdout", "").lower():
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id, attack_type="sqli_post", confidence=0.95,
                         endpoint=post_url, parameter="username",
                         evidence="SQLMap confirmed SQL injection in POST body",
                         status="confirmed", cvss_score=9.8, severity="critical",
                         remediation="Use parameterized queries / prepared statements",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="sqli"))
         finally:
             try:
                 os.unlink(post_file)
@@ -114,13 +128,14 @@ class InjectionTools(BaseTool):
                 body = lines[0] if len(lines) > 1 else stdout
                 body_lower = body.lower()
                 if status_code in ["200", "201", "204"] or any(ind in body_lower for ind in auth_indicators):
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id, attack_type="nosql_injection", confidence=0.85,
                         endpoint=login_url,
                         evidence=f"NoSQL operator injection ({test_name}) may have bypassed authentication (status={status_code})",
                         status="confirmed", cvss_score=9.8, severity="critical",
                         remediation="Sanitize inputs; avoid passing raw objects to NoSQL queries",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="nosql_injection"))
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
     async def _run_command_injection(self, session_id: str, target: str, **kwargs) -> Dict[str, Any]:
@@ -136,21 +151,23 @@ class InjectionTools(BaseTool):
                 stdout = result.get("stdout", "")
                 indicators = ["root:", "bin/", "usr/", "etc/", "home/", "root", "daemon"]
                 if any(ind in stdout for ind in indicators):
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id, attack_type="command_injection", confidence=0.95,
                         endpoint=test_url, parameter="host",
                         evidence=f"Command injection confirmed with payload: {payload}. Output: {stdout[:200]}",
                         status="confirmed", cvss_score=9.8, severity="critical",
                         remediation="Never pass user input to shell commands; use safe APIs",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="command_injection"))
                     break
         if not findings:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id, attack_type="command_injection", confidence=0.8,
                 endpoint=test_url,
                 evidence="Command injection payloads did not produce command output",
                 status="potential", cvss_score=0.0, severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="command_injection"))
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
     async def _run_ssti(self, session_id: str, target: str, **kwargs) -> Dict[str, Any]:
@@ -166,21 +183,23 @@ class InjectionTools(BaseTool):
             if result.get("returncode") == 0:
                 stdout = result.get("stdout", "")
                 if expected in stdout:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id, attack_type="ssti", confidence=0.95,
                         endpoint=test_url, parameter="template",
                         evidence=f"SSTI confirmed: payload '{payload}' evaluated to {expected}",
                         status="confirmed", cvss_score=9.8, severity="critical",
                         remediation="Use context-aware auto-escaping template engines",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="ssti"))
                     break
         if not findings:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id, attack_type="ssti", confidence=0.7,
                 endpoint=test_url,
                 evidence="SSTI payloads did not evaluate",
                 status="potential", cvss_score=0.0, severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="ssti"))
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
     async def _run_xxe(self, session_id: str, target: str, **kwargs) -> Dict[str, Any]:
@@ -200,20 +219,22 @@ class InjectionTools(BaseTool):
             if result.get("returncode") == 0:
                 stdout = result.get("stdout", "")
                 if "root:" in stdout:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id, attack_type="xxe", confidence=0.95,
                         endpoint=test_url,
                         evidence=f"XXE confirmed: /etc/passwd contents retrieved. Output: {stdout[:300]}",
                         status="confirmed", cvss_score=7.5, severity="high",
                         remediation="Disable external entity processing in XML parsers",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="xxe"))
                 else:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id, attack_type="xxe", confidence=0.7,
                         endpoint=test_url,
                         evidence="XXE payload sent but no file contents returned",
                         status="potential", cvss_score=0.0, severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="xxe"))
         finally:
             try:
                 os.unlink(xxe_file)

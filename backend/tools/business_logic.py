@@ -1,21 +1,30 @@
-"""Business Logic Flaws testing tools module."""
+"""Business Logic Flaws testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP API6:2023 – Unrestricted Access to Business Flows)
+- research/vulnerabilities/README.md (CWE-841)
+"""
 import logging
 import json
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class BusinessLogicTools(BaseTool):
+class BusinessLogicTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "business_logic"
 
     @property
     def description(self) -> str:
-        return "Business logic flaw testing (negative values, coupon abuse)"
+        return (
+            "Business logic flaw testing (KB-aligned). "
+            "OWASP API6: negative values, coupon abuse, unrestricted business flows."
+        )
 
     async def run_business_logic(self, session_id: str, target: str, test_type: str = "negative_values", **kwargs) -> Dict[str, Any]:
         """Run business logic tests."""
@@ -60,9 +69,8 @@ class BusinessLogicTools(BaseTool):
         for test_name, result in [("negative_order", result_neg), ("zero_price_checkout", result_zero)]:
             if result.get("returncode") == 0:
                 code = result.get("stdout", "").strip()
-                # Check if it was accepted (200/201/204) vs rejected (400/422)
                 if code in ["200", "201", "204"]:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="business_logic_negative_values",
                         confidence=0.9,
@@ -72,9 +80,10 @@ class BusinessLogicTools(BaseTool):
                         cvss_score=6.5,
                         severity="medium",
                         remediation="Server-side validation: reject negative quantities and zero/negative prices",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="business_logic_negative_values"))
                 elif code in ["400", "422", "403"]:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="business_logic_negative_values",
                         confidence=0.9,
@@ -83,7 +92,8 @@ class BusinessLogicTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="business_logic_negative_values"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -115,7 +125,7 @@ class BusinessLogicTools(BaseTool):
         success_count = sum(1 for r in responses if r in success_codes)
 
         if success_count == attempts:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="coupon_abuse",
                 confidence=0.95,
@@ -125,9 +135,10 @@ class BusinessLogicTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Enforce single-use per user/account for coupons; track redemption server-side",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="coupon_abuse"))
         elif success_count > 1:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="coupon_abuse",
                 confidence=0.8,
@@ -137,9 +148,10 @@ class BusinessLogicTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Enforce strict single-use per user/account for coupons",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="coupon_abuse"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="coupon_abuse",
                 confidence=0.9,
@@ -148,6 +160,7 @@ class BusinessLogicTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="coupon_abuse"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}

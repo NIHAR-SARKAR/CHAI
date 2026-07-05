@@ -1,20 +1,31 @@
-"""Broken Access Control testing tools module."""
+"""Broken Access Control testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP A01:2021 – Broken Access Control, API1 BOLA)
+- research/identity/README.md (RBAC/ABAC, PAM)
+- research/vulnerabilities/README.md (CWE-639, CWE-22, CWE-425, CWE-650)
+- research/attack_frameworks/README.md (MITRE ATT&CK T1548, T1083)
+"""
 import logging
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class AccessControlTools(BaseTool):
+class AccessControlTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "access_control"
 
     @property
     def description(self) -> str:
-        return "Broken Access Control testing (IDOR, BOLA, Path Traversal, Method Tampering)"
+        return (
+            "Broken Access Control testing (KB-aligned). "
+            "OWASP A01 / API1: IDOR, BOLA, Path Traversal, Method Tampering, Forced Browsing."
+        )
 
     async def run_access_control(self, session_id: str, target: str, test_type: str = "idor", **kwargs) -> Dict[str, Any]:
         """Run access control tests."""
@@ -60,7 +71,7 @@ class AccessControlTools(BaseTool):
                     accessible.append(str(uid))
 
         if accessible:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="idor",
                 confidence=0.9,
@@ -70,9 +81,10 @@ class AccessControlTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Implement authorization checks on every resource access",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="idor"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="idor",
                 confidence=0.9,
@@ -81,7 +93,8 @@ class AccessControlTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="idor"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -116,7 +129,7 @@ class AccessControlTools(BaseTool):
                         accessible_orders.append(f"{oid}: {lines[0][:100]}")
 
         if accessible_orders:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="bola",
                 confidence=0.9,
@@ -126,9 +139,10 @@ class AccessControlTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Verify object ownership server-side before returning data",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="bola"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="bola",
                 confidence=0.9,
@@ -137,7 +151,8 @@ class AccessControlTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="bola"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -164,7 +179,7 @@ class AccessControlTools(BaseTool):
             if result.get("returncode") == 0:
                 stdout = result.get("stdout", "")
                 if "root:" in stdout:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="path_traversal",
                         confidence=0.95,
@@ -175,11 +190,12 @@ class AccessControlTools(BaseTool):
                         cvss_score=7.5,
                         severity="high",
                         remediation="Validate and sanitize file paths; use allowlists",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="path_traversal"))
                     break
 
         if not findings:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="path_traversal",
                 confidence=0.8,
@@ -188,7 +204,8 @@ class AccessControlTools(BaseTool):
                 status="potential",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="path_traversal"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -215,7 +232,7 @@ class AccessControlTools(BaseTool):
             if result.get("returncode") == 0:
                 code = result.get("stdout", "").strip()
                 if code == "200" and method in ["PUT", "PATCH", "DELETE"]:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="method_tampering",
                         confidence=0.85,
@@ -225,10 +242,11 @@ class AccessControlTools(BaseTool):
                         cvss_score=6.5,
                         severity="medium",
                         remediation="Restrict HTTP methods per endpoint; enforce method-level authorization",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="method_tampering"))
 
         if not findings:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="method_tampering",
                 confidence=0.9,
@@ -237,7 +255,8 @@ class AccessControlTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="method_tampering"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -266,7 +285,7 @@ class AccessControlTools(BaseTool):
                     exposed.append(f"{ep} (HTTP {code})")
 
         if exposed:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="forced_browsing",
                 confidence=0.9,
@@ -276,9 +295,10 @@ class AccessControlTools(BaseTool):
                 cvss_score=8.1,
                 severity="high",
                 remediation="Require authentication on all admin and internal endpoints",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="forced_browsing"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="forced_browsing",
                 confidence=0.95,
@@ -287,6 +307,7 @@ class AccessControlTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="forced_browsing"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}

@@ -1,21 +1,31 @@
-"""API-Specific Security testing tools module."""
+"""API-Specific Security testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP API Security Top 10 2023)
+- research/cloud_security/README.md (Containers, IAM, API Gateways)
+- research/identity/README.md (OAuth, OIDC, JWT, RBAC)
+"""
 import logging
 import json
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class ApiSecurityTools(BaseTool):
+class ApiSecurityTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "api_security"
 
     @property
     def description(self) -> str:
-        return "API-specific security testing (mass assignment, versioning, GraphQL)"
+        return (
+            "API-specific security testing (KB-aligned). "
+            "OWASP API Top 10: mass assignment, versioning, GraphQL introspection."
+        )
 
     async def run_api_security(self, session_id: str, target: str, test_type: str = "mass_assignment", **kwargs) -> Dict[str, Any]:
         """Run API security tests."""
@@ -63,7 +73,7 @@ class ApiSecurityTools(BaseTool):
                 credits = data.get("credits", 0)
 
                 if role == "admin" or is_admin is True or credits == 99999:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="mass_assignment",
                         confidence=0.95,
@@ -73,9 +83,10 @@ class ApiSecurityTools(BaseTool):
                         cvss_score=8.1,
                         severity="high",
                         remediation="Whitelist allowed fields; ignore unexpected parameters in updates",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="mass_assignment"))
                 else:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="mass_assignment",
                         confidence=0.9,
@@ -84,9 +95,10 @@ class ApiSecurityTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="mass_assignment"))
             except json.JSONDecodeError:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="mass_assignment",
                     confidence=0.5,
@@ -95,7 +107,8 @@ class ApiSecurityTools(BaseTool):
                     status="potential",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="mass_assignment"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -123,7 +136,7 @@ class ApiSecurityTools(BaseTool):
                         found_versions.append(f"/api/{version}{ep} -> HTTP {code}")
 
         if found_versions:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="old_api_version",
                 confidence=0.85,
@@ -133,9 +146,10 @@ class ApiSecurityTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Deprecate and disable old API versions; apply same security controls",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="old_api_version"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="old_api_version",
                 confidence=0.9,
@@ -144,7 +158,8 @@ class ApiSecurityTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="old_api_version"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -171,7 +186,7 @@ class ApiSecurityTools(BaseTool):
                 if "data" in data and "__schema" in data.get("data", {}):
                     types = data["data"]["__schema"].get("types", [])
                     type_names = [t.get("name", "") for t in types[:10]]
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="graphql_introspection",
                         confidence=0.95,
@@ -181,9 +196,10 @@ class ApiSecurityTools(BaseTool):
                         cvss_score=5.3,
                         severity="medium",
                         remediation="Disable introspection in production GraphQL APIs",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="graphql_introspection"))
                 else:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="graphql_introspection",
                         confidence=0.9,
@@ -192,9 +208,10 @@ class ApiSecurityTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="graphql_introspection"))
             except json.JSONDecodeError:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="graphql_introspection",
                     confidence=0.5,
@@ -203,6 +220,7 @@ class ApiSecurityTools(BaseTool):
                     status="potential",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="graphql_introspection"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}

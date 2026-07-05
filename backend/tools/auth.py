@@ -1,4 +1,11 @@
-"""Authentication testing tools module."""
+"""Authentication testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP A07:2021 – Identification and Authentication Failures)
+- research/identity/README.md (AuthN/AuthZ, MFA, Kerberos, OAuth, SAML, JWT, PAM)
+- research/protocols/README.md (JWT, OAuth, Kerberos, NTLM weaknesses)
+- research/attack_frameworks/README.md (MITRE ATT&CK T1110, T1550, T1098)
+"""
 import logging
 import json
 import os
@@ -8,18 +15,22 @@ import tempfile
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class AuthTools(BaseTool):
+class AuthTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "auth"
 
     @property
     def description(self) -> str:
-        return "Authentication and authorization testing tools"
+        return (
+            "Authentication and authorization testing tools (KB-aligned). "
+            "OWASP A07 / Identity KB: JWT, OAuth, Kerberos, MFA, brute-force, session, privilege escalation."
+        )
 
     async def run_auth(self, session_id: str, target: str, test_type: str = "bypass", **kwargs) -> Dict[str, Any]:
         """Run authentication tests."""
@@ -53,7 +64,7 @@ class AuthTools(BaseTool):
         if admin_result.get("returncode") == 0:
             status_code = admin_result.get("stdout", "").strip()
             if status_code in ["200", "301", "302"]:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="auth_bypass",
                     confidence=0.7,
@@ -62,7 +73,8 @@ class AuthTools(BaseTool):
                     status="potential",
                     cvss_score=8.1,
                     severity="high",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="auth_bypass"))
 
         # Weak credentials test (if login endpoint provided)
         login_url = kwargs.get("login_url", f"{target}/auth/login")
@@ -81,10 +93,10 @@ class AuthTools(BaseTool):
                 code = result.get("stdout", "").strip()
                 if code in ["200", "201", "204"]:
                     weak_found.append(password)
-                    break  # Stop on first hit to avoid excessive requests
+                    break
 
         if weak_found:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="weak_credentials",
                 confidence=0.95,
@@ -94,7 +106,8 @@ class AuthTools(BaseTool):
                 cvss_score=9.8,
                 severity="critical",
                 remediation="Enforce strong password policy and MFA",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="weak_credentials"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -111,7 +124,7 @@ class AuthTools(BaseTool):
         raw["jwt_detected"] = detect_result
 
         if "Bearer" in detect_result.get("stdout", ""):
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="jwt_detected",
                 confidence=1.0,
@@ -120,12 +133,12 @@ class AuthTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="jwt_detected"))
 
         # Test none algorithm if token provided
         token = kwargs.get("jwt_token", "")
         if token:
-            # Parse token structure
             parts = token.split(".")
             if len(parts) == 3:
                 try:
@@ -149,7 +162,7 @@ class AuthTools(BaseTool):
                     if none_result.get("returncode") == 0:
                         code = none_result.get("stdout", "").strip()
                         if code in ["200", "201", "204"]:
-                            findings.append(Finding(
+                            f = Finding(
                                 session_id=session_id,
                                 attack_type="jwt_none_algorithm",
                                 confidence=0.95,
@@ -159,7 +172,8 @@ class AuthTools(BaseTool):
                                 cvss_score=9.8,
                                 severity="critical",
                                 remediation="Reject JWT tokens with 'alg: none' on the server side",
-                            ))
+                            )
+                            findings.append(self.enrich_finding(f, attack_type="jwt_none_algorithm"))
                 except Exception as e:
                     raw["jwt_parse_error"] = str(e)
 
@@ -171,7 +185,7 @@ class AuthTools(BaseTool):
             if jwt_result.get("returncode") == 0:
                 stdout = jwt_result.get("stdout", "")
                 if "vulnerable" in stdout.lower() or "accepted" in stdout.lower():
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="jwt_weakness",
                         confidence=0.85,
@@ -181,7 +195,8 @@ class AuthTools(BaseTool):
                         cvss_score=7.5,
                         severity="high",
                         remediation="Validate JWT signature algorithm strictly",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="jwt_weakness"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -216,7 +231,6 @@ class AuthTools(BaseTool):
                 block_at = i
                 break
 
-            # Small delay between requests
             if delay > 0:
                 await asyncio.sleep(delay)
 
@@ -225,7 +239,7 @@ class AuthTools(BaseTool):
         raw["block_at"] = block_at
 
         if not blocked:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="missing_brute_force_protection",
                 confidence=0.9,
@@ -234,10 +248,11 @@ class AuthTools(BaseTool):
                 status="confirmed",
                 cvss_score=5.3,
                 severity="medium",
-                remediation="Implement rate limiting, CAPTCHA, and account lockout after ≤10 attempts",
-            ))
+                remediation="Implement rate limiting, CAPTCHA, and account lockout after <=10 attempts",
+            )
+            findings.append(self.enrich_finding(f, attack_type="missing_brute_force_protection"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="brute_force_protection",
                 confidence=1.0,
@@ -246,7 +261,8 @@ class AuthTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="missing_brute_force_protection"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -270,11 +286,9 @@ class AuthTools(BaseTool):
         forgot_result = await self._execute(forgot_cmd, session_id, timeout=30)
         raw["forgot_request"] = forgot_result
 
-        # Check if token appears predictable in response (dev/test environments)
         stdout = forgot_result.get("stdout", "")
         if "token" in stdout.lower() or len(stdout) < 100:
-            # If response is very short or contains token, flag it
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="predictable_reset_token",
                 confidence=0.6,
@@ -284,12 +298,12 @@ class AuthTools(BaseTool):
                 cvss_score=7.5,
                 severity="high",
                 remediation="Ensure reset tokens are cryptographically random and not returned in response",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="predictable_reset_token"))
 
         # Token reuse test (requires captured token from kwargs)
         captured_token = kwargs.get("captured_token", "")
         if captured_token:
-            # First use
             reset_cmd_1 = (
                 f'curl -s -X POST {reset_url} '
                 f'-H "Content-Type: application/json" '
@@ -298,7 +312,6 @@ class AuthTools(BaseTool):
             reset_1 = await self._execute(reset_cmd_1, session_id, timeout=30)
             raw["reset_first_use"] = reset_1
 
-            # Second use (reuse attempt)
             reset_cmd_2 = (
                 f'curl -s -X POST {reset_url} '
                 f'-H "Content-Type: application/json" '
@@ -311,7 +324,7 @@ class AuthTools(BaseTool):
             code_2 = reset_2.get("stdout", "").strip() if reset_2.get("returncode") == 0 else ""
 
             if code_2 in ["200", "201", "204"]:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="reset_token_reuse",
                     confidence=0.95,
@@ -321,9 +334,10 @@ class AuthTools(BaseTool):
                     cvss_score=8.1,
                     severity="high",
                     remediation="Invalidate reset tokens immediately after first use",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="reset_token_reuse"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="reset_token_reuse",
                     confidence=1.0,
@@ -332,7 +346,8 @@ class AuthTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="reset_token_reuse"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -362,7 +377,7 @@ class AuthTools(BaseTool):
                 missing_flags.append("SameSite")
 
             if missing_flags:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="insecure_cookie_flags",
                     confidence=0.9,
@@ -372,9 +387,10 @@ class AuthTools(BaseTool):
                     cvss_score=5.3,
                     severity="medium",
                     remediation="Set HttpOnly, Secure, and SameSite=Strict on all session cookies",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="insecure_cookie_flags"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="secure_cookie_flags",
                     confidence=1.0,
@@ -383,7 +399,8 @@ class AuthTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="insecure_cookie_flags"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -412,7 +429,7 @@ class AuthTools(BaseTool):
             if result.get("returncode") == 0:
                 code = result.get("stdout", "").strip()
                 if code == "200":
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="privilege_escalation",
                         confidence=0.95,
@@ -422,9 +439,10 @@ class AuthTools(BaseTool):
                         cvss_score=8.1,
                         severity="high",
                         remediation="Enforce role-based access control (RBAC) on all admin endpoints",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="privilege_escalation"))
                 elif code in ["401", "403"]:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="privilege_escalation",
                         confidence=1.0,
@@ -433,6 +451,7 @@ class AuthTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="privilege_escalation"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
