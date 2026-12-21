@@ -4,7 +4,7 @@ To add a new provider: create providers/myprovider.py, add one case here.
 Nothing else changes.
 """
 import logging
-from llm.base_provider import BaseLLMProvider
+from llm.base_provider import BaseLLMProvider, NullLLMProvider
 
 logger = logging.getLogger(__name__)
 
@@ -43,16 +43,54 @@ def get_provider(config, provider_name: str | None = None) -> BaseLLMProvider:
             )
 
 
+def _safe_build(config, name: str):
+    """Construct a provider, returning (provider, error). Never raises.
+
+    Provider SDKs (e.g. the OpenAI SDK used by several providers) now raise in
+    their *constructor* when no api_key is set, so construction itself must be
+    guarded — otherwise a keyless fallback provider crashes the whole server.
+    """
+    try:
+        return get_provider(config, name), None
+    except Exception as e:
+        logger.warning(f"Could not construct LLM provider '{name}': {e}")
+        return None, e
+
+
+async def _is_healthy(provider) -> bool:
+    if provider is None:
+        return False
+    try:
+        return await provider.health_check()
+    except Exception as e:
+        logger.warning(f"Health check raised for provider '{getattr(provider, 'provider_name', '?')}': {e}")
+        return False
+
+
 async def get_provider_with_fallback(config) -> BaseLLMProvider:
     """
-    Returns primary provider. If health check fails and fallback is configured,
-    returns fallback provider instead.
+    Returns the primary provider if it constructs and is reachable; otherwise the
+    configured fallback; otherwise a NullLLMProvider so the server still boots in
+    manual-only mode instead of crashing at startup.
     """
-    primary = get_provider(config)
-    if await primary.health_check():
+    active = config.llm.active_provider
+    primary, primary_err = _safe_build(config, active)
+    if await _is_healthy(primary):
         return primary
+
     fallback_name = config.llm.fallback_provider
-    if fallback_name and fallback_name != config.llm.active_provider:
-        logger.warning(f"Primary provider '{config.llm.active_provider}' unhealthy, switching to '{fallback_name}'")
-        return get_provider(config, fallback_name)
-    raise RuntimeError(f"LLM provider '{config.llm.active_provider}' is not reachable and no fallback configured")
+    last_err = primary_err
+    if fallback_name and fallback_name != active:
+        logger.warning(f"Primary provider '{active}' unavailable — trying fallback '{fallback_name}'")
+        fallback, fb_err = _safe_build(config, fallback_name)
+        if await _is_healthy(fallback):
+            logger.warning(f"Using fallback LLM provider '{fallback_name}'")
+            return fallback
+        last_err = fb_err or primary_err
+
+    logger.error(
+        f"No usable LLM provider (primary='{active}', fallback='{fallback_name or 'none'}'). "
+        f"Starting in MANUAL-ONLY mode: manual tools and the web UI work, but autonomous "
+        f"scan and the AI planner are disabled until a valid api_key is configured."
+    )
+    return NullLLMProvider(attempted=active, reason=str(last_err) if last_err else "")
