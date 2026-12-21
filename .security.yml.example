@@ -25,3 +25,11 @@ huggingface:
 burp_api:
   api_key: ""
   api_base: "http://localhost:3004"
+
+# ── WSL (Windows Subsystem for Linux) ──────────────────────────
+# Only needed when running CHAI on Windows with WSL enabled.
+wsl:
+  username: ""               # WSL user to run commands as (default: current user)
+  password: ""               # Only needed if using SSH-based WSL; most local WSL uses Windows auth
+  ssh_key_path: ""           # Path to SSH private key for remote WSL instances
+  os_details: ""             # e.g., "Ubuntu-22.04", "Debian", "Kali"
