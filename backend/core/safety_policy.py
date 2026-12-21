@@ -89,9 +89,23 @@ class SafetyPolicy:
         self._scope_cache: Dict[str, List[str]] = {}
         self._rate_limits: Dict[str, Dict[str, Any]] = {}
 
-    async def validate(self, command: str, session_id: str, target_scope: Optional[List[str]] = None) -> Dict[str, Any]:
+    async def validate(
+        self,
+        command: str,
+        session_id: str,
+        target_scope: Optional[List[str]] = None,
+        scope_mode: str = "block",
+    ) -> Dict[str, Any]:
         """
         Validate a command against safety policies.
+
+        Args:
+            command: the command to validate.
+            session_id: session the command belongs to (for rate limiting).
+            target_scope: in-scope domains/IPs/CIDRs for the session, if any.
+            scope_mode: "block" rejects out-of-scope targets; "warn" logs a
+                loud warning but approves anyway.
+
         Returns: {"approved": bool, "reason": str, "modified_command": str, "tier": str, "max_timeout": int}
         """
         # 1. Check global denylist
@@ -111,13 +125,20 @@ class SafetyPolicy:
         # 3. Check scope if provided
         if target_scope:
             if not self._is_in_scope(command, target_scope):
-                return ValidationResult(
-                    approved=False,
-                    reason=f"Target not in scope: {target_scope}",
-                    modified_command=command,
-                    tier=tier,
-                    max_timeout=tier_config["max_timeout"],
-                ).__dict__
+                if scope_mode == "warn":
+                    logger.warning(
+                        f"[SCOPE] Command targets host(s) OUTSIDE declared scope "
+                        f"{target_scope} (session={session_id}) — allowed because "
+                        f"scope_enforcement='warn'. Command: {command[:160]}"
+                    )
+                else:
+                    return ValidationResult(
+                        approved=False,
+                        reason=f"Target not in scope: {target_scope}",
+                        modified_command=command,
+                        tier=tier,
+                        max_timeout=tier_config["max_timeout"],
+                    ).__dict__
 
         # 4. Rate limiting check
         if not await self._check_rate_limit(session_id, tier, tier_config["max_concurrent"]):
@@ -129,8 +150,21 @@ class SafetyPolicy:
                 max_timeout=tier_config["max_timeout"],
             ).__dict__
 
-        # 5. Command sanitization
+        # 5. Command sanitization — fail CLOSED. If sanitization strips the
+        # command to nothing (a shell-injection pattern was detected), the
+        # command must be rejected, not silently approved as an empty string.
         sanitized = self._sanitize_command(command)
+        if command.strip() and not sanitized.strip():
+            logger.warning(
+                f"[SAFETY] Command rejected after sanitization (injection pattern): {command[:160]}"
+            )
+            return ValidationResult(
+                approved=False,
+                reason="Command blocked: failed sanitization (shell injection pattern detected)",
+                modified_command="",
+                tier=tier,
+                max_timeout=tier_config["max_timeout"],
+            ).__dict__
 
         return ValidationResult(
             approved=True,
@@ -311,3 +345,9 @@ class SafetyPolicy:
     def get_tier_info(self, tier: str) -> Dict[str, Any]:
         """Get information about a tier."""
         return TIER_CONFIG.get(tier, {})
+
+    def scope_mode(self) -> str:
+        """Resolve the configured scope-enforcement mode ('block' or 'warn')."""
+        sandbox = getattr(self._config, "sandbox", None)
+        mode = getattr(sandbox, "scope_enforcement", "block")
+        return mode if mode in ("block", "warn") else "block"

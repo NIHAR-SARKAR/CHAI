@@ -56,6 +56,13 @@ class SandboxConfig:
     max_cpu_percent: int = 50
     max_concurrent_jobs: int = 2
     command_timeout: int = 300
+    # Sandbox level used for tool execution on native (non-WSL) hosts.
+    # "firejail" | "cgroups" | "chroot" | "none".  On Windows, execution is
+    # routed through WSL and this value is ignored (see wsl config).
+    level: str = "firejail"
+    # Scope enforcement mode for SafetyPolicy: "block" (reject out-of-scope
+    # targets) or "warn" (log loudly but still run).
+    scope_enforcement: str = "warn"
 
 
 @dataclass

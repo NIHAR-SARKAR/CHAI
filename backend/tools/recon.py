@@ -1,4 +1,9 @@
-"""Reconnaissance tools module."""
+"""Reconnaissance tools module — KB-aligned edition.
+
+Enriches findings with references from the cybersecurity knowledge base:
+- research/security_tools/README.md (Nmap, ffuf, Gobuster, whatweb, dig, whois)
+- research/network_security/README.md (TCP/IP, DNS, Zero Trust)
+"""
 import logging
 import json
 import os
@@ -6,19 +11,23 @@ import tempfile
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 from utils.output_parser import OutputParser
 
 logger = logging.getLogger(__name__)
 
 
-class ReconTools(BaseTool):
+class ReconTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "recon"
 
     @property
     def description(self) -> str:
-        return "Passive and active reconnaissance tools"
+        return (
+            "Passive and active reconnaissance tools (KB-aligned). "
+            "Uses Nmap, ffuf, Gobuster, whatweb, dig, whois per research/security_tools/README.md."
+        )
 
     # ── Passive Recon ──────────────────────────────────────────────────────
 
@@ -34,7 +43,7 @@ class ReconTools(BaseTool):
         logger.info(f"[RECON passive] WHOIS result: rc={whois_result.get('returncode')}")
 
         if whois_result.get("returncode") == 0:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="whois_lookup",
                 confidence=1.0,
@@ -43,7 +52,8 @@ class ReconTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="whois_lookup"))
 
         # DNS enumeration
         dns_cmd = f"dig +short {target}"
@@ -53,7 +63,7 @@ class ReconTools(BaseTool):
 
         if dns_result.get("returncode") == 0:
             ips = [line.strip() for line in dns_result.get("stdout", "").splitlines() if line.strip()]
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="dns_enum",
                 confidence=1.0,
@@ -62,7 +72,8 @@ class ReconTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="dns_enum"))
 
         logger.info(f"[RECON passive] END: {len(findings)} findings")
         return {"findings": [f.model_dump() for f in findings], "raw": {"whois": whois_result, "dns": dns_result}}
@@ -128,7 +139,7 @@ class ReconTools(BaseTool):
         if whatweb_result.get("returncode") == 0:
             parsed = OutputParser.parse_whatweb(whatweb_result.get("stdout", ""))
             for p in parsed:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="technology_fingerprint",
                     confidence=0.9,
@@ -137,7 +148,8 @@ class ReconTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="technology_fingerprint"))
 
         # curl -I for server headers
         curl_cmd = f"curl -s -I {target}"
@@ -145,14 +157,13 @@ class ReconTools(BaseTool):
         raw["curl_headers"] = curl_result
 
         if curl_result.get("returncode") == 0:
-            headers = curl_result.get("stdout", "").lower()
             server_header = None
             for line in curl_result.get("stdout", "").splitlines():
                 if line.lower().startswith("server:"):
                     server_header = line.split(":", 1)[1].strip()
                     break
             if server_header:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="server_banner",
                     confidence=0.95,
@@ -161,7 +172,8 @@ class ReconTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="technology_fingerprint"))
 
         return findings, raw
 
@@ -193,7 +205,7 @@ class ReconTools(BaseTool):
                     continue
 
         if discovered:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="api_endpoint_discovery",
                 confidence=0.85,
@@ -202,9 +214,10 @@ class ReconTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="api_endpoint_discovery"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="api_endpoint_discovery",
                 confidence=1.0,
@@ -213,7 +226,8 @@ class ReconTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="api_endpoint_discovery"))
 
         return findings, raw
 
@@ -238,7 +252,7 @@ class ReconTools(BaseTool):
                 exposed.append(f"{path} (HTTP {code})")
 
         if exposed:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="swagger_exposed",
                 confidence=0.9,
@@ -248,9 +262,10 @@ class ReconTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Disable or restrict access to Swagger/OpenAPI documentation in production",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="swagger_exposed"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="swagger_exposed",
                 confidence=1.0,
@@ -259,7 +274,8 @@ class ReconTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="swagger_exposed"))
 
         return findings, raw
 
@@ -279,7 +295,7 @@ class ReconTools(BaseTool):
             parsed = OutputParser.parse_nmap(nmap_result.get("stdout", ""))
             for p in parsed:
                 if p.get("state") == "open":
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="port_discovery",
                         confidence=1.0,
@@ -288,7 +304,8 @@ class ReconTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="port_discovery"))
 
         return findings, raw
 
@@ -312,7 +329,6 @@ class ReconTools(BaseTool):
 
         discovered = []
         if gobuster_result.get("returncode") == 0:
-            # Parse JSON output if available
             if os.path.exists(tmp_path):
                 try:
                     with open(tmp_path) as f:
@@ -326,7 +342,7 @@ class ReconTools(BaseTool):
         sensitive_found = [d for d in discovered if any(p in d.lower() for p in sensitive_patterns)]
 
         if sensitive_found:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="sensitive_path_exposed",
                 confidence=0.85,
@@ -336,10 +352,11 @@ class ReconTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Restrict access to administrative and debug endpoints",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="sensitive_path_exposed"))
 
         if discovered and not sensitive_found:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="directory_bruteforce",
                 confidence=0.9,
@@ -348,6 +365,7 @@ class ReconTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="directory_bruteforce"))
 
         return findings, raw

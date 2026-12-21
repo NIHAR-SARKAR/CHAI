@@ -192,7 +192,7 @@ async def initialize():
             logger.warning("[SUDO] Could not configure passwordless sudo; elevated commands will run as root via 'wsl -u root'")
 
     # Initialize controllers
-    process_controller = ProcessController(config, wsl_adapter=wsl_adapter, sudo_handler=sudo_handler)
+    process_controller = ProcessController(config, wsl_adapter=wsl_adapter, sudo_handler=sudo_handler, session_manager=session_manager)
     safety_policy = SafetyPolicy(config)
     audit_logger = AuditLogger(config.paths.audit_log_path)
 
@@ -223,25 +223,32 @@ async def initialize():
     )
     await plugin_loader.load_all()
 
-    # Initialize tools registry (pass fallback_engine for self-recovery)
+    # Build shared KB args for all tools
+    _kb_args = {
+        "graph_db": graph_db,
+        "vector_search": vector_search,
+        "kb_path": config.paths.kb_path,
+    }
+
+    # Initialize tools registry (pass fallback_engine + KB components for self-recovery & KB enrichment)
     tools = {
-        "recon": ReconTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "scan": ScanTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "injection": InjectionTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "auth": AuthTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "network": NetworkTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "poc": PocTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "exec": ExecTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "analyze": AnalyzeTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "report": ReportTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "xss": XssTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "ssrf": SsrfTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "access_control": AccessControlTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "api_security": ApiSecurityTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "misconfig": MisconfigTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "rate_limit": RateLimitTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "sensitive_data": SensitiveDataTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
-        "business_logic": BusinessLogicTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine),
+        "recon": ReconTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "scan": ScanTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "injection": InjectionTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "auth": AuthTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "network": NetworkTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "poc": PocTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "exec": ExecTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "analyze": AnalyzeTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "report": ReportTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "xss": XssTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "ssrf": SsrfTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "access_control": AccessControlTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "api_security": ApiSecurityTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "misconfig": MisconfigTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "rate_limit": RateLimitTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "sensitive_data": SensitiveDataTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
+        "business_logic": BusinessLogicTools(session_manager, process_controller, safety_policy, audit_logger, fallback_engine, **_kb_args),
     }
 
     # Store in context
@@ -605,11 +612,18 @@ async def get_session_status(session_id: str) -> dict:
 @mcp.tool()
 async def emergency_stop(session_id: str) -> dict:
     """Emergency stop all processes for a session."""
+    # Terminate live subprocesses tracked by the process controller (this is
+    # what actually stops running work), then fall back to PID-based kills.
+    terminated = 0
+    try:
+        terminated = await _ctx.process_controller.terminate_session(session_id)
+    except Exception as e:
+        logger.warning(f"terminate_session failed for {session_id}: {e}")
     loop = ExecutionLoop(_ctx.tools, None, _ctx.session_manager, _ctx.config)
     await loop.emergency_stop(session_id)
     await _ctx.session_manager.update_session_status(session_id, "stopped")
-    _ctx.audit_logger.log_session_event(session_id, "emergency_stop")
-    return {"status": "stopped", "session_id": session_id}
+    _ctx.audit_logger.log_session_event(session_id, "emergency_stop", {"terminated": terminated})
+    return {"status": "stopped", "session_id": session_id, "terminated": terminated}
 
 
 # ─── MAIN ────────────────────────────────────────────────────────────────────

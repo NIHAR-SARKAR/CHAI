@@ -38,6 +38,14 @@ class SessionManager:
             # Lightweight migrations for existing databases
             await self._add_column_if_missing(db, "ai_decisions", "input_tokens", "INTEGER DEFAULT 0")
             await self._add_column_if_missing(db, "ai_decisions", "output_tokens", "INTEGER DEFAULT 0")
+            await self._add_column_if_missing(db, "sessions", "context", "TEXT DEFAULT ''")
+            # Backfill old ai_decisions rows so input+output equals tokens_used
+            await db.execute(
+                """UPDATE ai_decisions
+                   SET input_tokens = tokens_used, output_tokens = 0
+                   WHERE input_tokens = 0 AND output_tokens = 0 AND tokens_used > 0"""
+            )
+            await db.commit()
         logger.info("Session database initialized")
 
     async def _add_column_if_missing(self, db, table: str, column: str, definition: str):
@@ -49,14 +57,14 @@ class SessionManager:
         await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         await db.commit()
 
-    async def create_session(self, target: str, test_type: str = "web_app", scope: list = None, metadata: dict = None) -> str:
+    async def create_session(self, target: str, test_type: str = "web_app", scope: list = None, metadata: dict = None, context: str = "") -> str:
         """Create a new session and return session_id."""
         session_id = f"sess-{uuid.uuid4().hex[:12]}"
         async with aiosqlite.connect(self._db_path) as db:
             await db.execute(
-                """INSERT INTO sessions (session_id, target, test_type, scope, metadata, status)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (session_id, target, test_type, json.dumps(scope or []), json.dumps(metadata or {}), "initialized")
+                """INSERT INTO sessions (session_id, target, test_type, scope, metadata, status, context)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (session_id, target, test_type, json.dumps(scope or []), json.dumps(metadata or {}), "initialized", context)
             )
             await db.commit()
         logger.info(f"Created session {session_id} for {target}")
@@ -81,6 +89,7 @@ class SessionManager:
                     updated_at=row["updated_at"],
                     findings_count=row["findings_count"],
                     metadata=_safe_json_loads(row["metadata"], default={}),
+                    context=row["context"] or "",
                 )
             return None
 
@@ -104,6 +113,7 @@ class SessionManager:
                     updated_at=row["updated_at"],
                     findings_count=row["findings_count"],
                     metadata=_safe_json_loads(row["metadata"], default={}),
+                    context=row["context"] or "",
                 ))
             return sessions
 
@@ -262,12 +272,16 @@ class SessionManager:
         return decision_id
 
     async def get_token_usage(self, session_id: str) -> Dict[str, int]:
-        """Sum input/output/total tokens for a session."""
+        """Sum input/output/total tokens for a session.
+        Total is computed from input+output so the aggregate always matches
+        even if legacy rows had tokens_used set before the input/output columns
+        were added.
+        """
         async with aiosqlite.connect(self._db_path) as db:
             cursor = await db.execute(
                 """SELECT COALESCE(SUM(input_tokens), 0) AS input_tokens,
                           COALESCE(SUM(output_tokens), 0) AS output_tokens,
-                          COALESCE(SUM(tokens_used), 0) AS total_tokens
+                          COALESCE(SUM(input_tokens + output_tokens), 0) AS total_tokens
                    FROM ai_decisions WHERE session_id = ?""",
                 (session_id,)
             )

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Target, Globe, Shield } from 'lucide-react';
+import { ArrowLeft, Target, Globe, Shield, FileText } from 'lucide-react';
 import { apiClient } from '../lib/api';
 import { useToast } from '../components/Toaster';
 
@@ -16,6 +16,7 @@ export default function NewSession() {
   const [target, setTarget] = useState('');
   const [testType, setTestType] = useState('web_app');
   const [scope, setScope] = useState('');
+  const [context, setContext] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
   const toast = useToast();
@@ -26,7 +27,7 @@ export default function NewSession() {
     setSubmitting(true);
     try {
       const scopeList = scope.split(',').map(s => s.trim()).filter(Boolean);
-      const result = await apiClient.createSession({ target: target.trim(), test_type: testType, scope: scopeList });
+      const result = await apiClient.createSession({ target: target.trim(), test_type: testType, scope: scopeList, context: context.trim() });
       toast(`Session created: ${result.session_id}`, 'success');
       navigate('/sessions');
     } catch (e) {
@@ -78,6 +79,18 @@ export default function NewSession() {
             onChange={(e) => setScope(e.target.value)}
             placeholder="target.example.com, api.target.com"
             className="w-full bg-surface2 border border-border rounded-lg px-3 py-2 text-sm text-text placeholder:text-text3 focus:border-accent focus:outline-none transition-colors"
+          />
+        </div>
+        <div>
+          <label className="flex items-center gap-2 text-[11px] text-text3 uppercase tracking-wider mb-1.5">
+            <FileText size={12} /> Context (tech stack, auth type, infra notes)
+          </label>
+          <textarea
+            value={context}
+            onChange={(e) => setContext(e.target.value)}
+            placeholder="React frontend, Node.js API, JWT auth, AWS infra, known admin panel at /admin..."
+            rows={4}
+            className="w-full bg-surface2 border border-border rounded-lg px-3 py-2 text-sm text-text placeholder:text-text3 focus:border-accent focus:outline-none transition-colors resize-none"
           />
         </div>
         <div className="flex gap-3 pt-2">

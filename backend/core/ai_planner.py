@@ -311,6 +311,7 @@ class AIPlanner:
             max_phases=max_phases,
             target=digest.get("target", ""),
             scope=json.dumps(digest.get("scope", [])),
+            context=digest.get("context", ""),
             already_tested=json.dumps(digest.get("already_tested", [])),
             confirmed_findings=json.dumps(digest.get("confirmed_findings", [])[:5]),
             candidate_actions=json.dumps(candidate_actions[:5]),

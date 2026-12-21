@@ -1,14 +1,27 @@
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Brain,
+  ChevronRight,
+  Clock,
+  FileText,
+  Globe,
+  Layers,
+  Lock,
+  PieChart as PieChartIcon,
+  Server,
+  Shield,
+  Target,
+  Terminal,
+  Zap
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  Activity, Shield, AlertTriangle, FileText, Zap, Clock,
-  Server, Brain, Layers, Target,
-  ChevronRight, Terminal, Lock, Globe, BarChart3, PieChart as PieChartIcon
-} from 'lucide-react';
-import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useToast } from '../components/Toaster';
 import { apiClient } from '../lib/api';
 import type { Session } from '../types';
-import { useToast } from '../components/Toaster';
 
 const SEVERITY_COLORS = {
   critical: '#ef4444',
@@ -101,8 +114,8 @@ export default function Dashboard() {
               <s.icon size={12} /> {s.label}
             </div>
             <div className={`text-2xl font-bold mt-1 ${s.color}`}>{s.value}</div>
-            <div className="text-[10px] text-text3 mt-0.5">{s.desc}</div>
-            <s.icon size={16} className="absolute top-3 right-3 text-text3 opacity-20 group-hover:opacity-40 transition-opacity" />
+            <div className="text-[10px] text-blue-500 mt-0.5">{s.desc}</div>
+            <s.icon size={16} className="absolute top-3 right-3 text-shadow-blue-400 opacity-20 group-hover:opacity-40 transition-opacity" />
           </div>
         ))}
       </div>

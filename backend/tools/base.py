@@ -35,9 +35,24 @@ class BaseTool(ABC):
         """Execute a command with safety validation, audit logging, and fallback recovery."""
         logger.info(f"[EXEC] === START command='{command[:120]}' tool={self.tool_name} session={session_id} ===")
 
+        # Resolve the session's declared scope so the safety policy can enforce
+        # it (previously scope was never passed in, so it was never enforced).
+        target_scope = None
+        try:
+            session = await self._session.get_session(session_id)
+            if session and getattr(session, "scope", None):
+                target_scope = session.scope
+        except Exception as e:
+            logger.warning(f"[EXEC] Could not load session scope: {e}")
+
         # Validate command
-        logger.info(f"[EXEC] Validating safety policy...")
-        policy_result = await self._safety.validate(command, session_id)
+        logger.info(f"[EXEC] Validating safety policy (scope={target_scope})...")
+        policy_result = await self._safety.validate(
+            command,
+            session_id,
+            target_scope=target_scope,
+            scope_mode=self._safety.scope_mode(),
+        )
         approved = policy_result["approved"]
         reason = policy_result.get("reason", "")
         tier = policy_result.get("tier", "?")

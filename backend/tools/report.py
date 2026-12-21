@@ -1,4 +1,10 @@
-"""Report generation tools module."""
+"""Report generation tools module — KB-aligned edition.
+
+Enriches reports with references from:
+- research/standards/README.md (NIST CSF, CIS Controls, PCI DSS, SOC 2)
+- research/compliance/README.md (GDPR, HIPAA, breach notification)
+- research/incident_response/README.md (NIST lifecycle, lessons learned)
+"""
 import logging
 import os
 import sys
@@ -8,6 +14,7 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +29,7 @@ def _get_reports_dir() -> Path:
     return base
 
 
-class ReportTools(BaseTool):
+class ReportTools(BaseTool, KbEnrichedMixin):
     REPORTS_DIR = _get_reports_dir()
 
     @property
@@ -31,7 +38,10 @@ class ReportTools(BaseTool):
 
     @property
     def description(self) -> str:
-        return "Penetration test report generation"
+        return (
+            "Penetration test report generation (KB-aligned). "
+            "Produces Markdown/JSON reports enriched with standards and compliance references."
+        )
 
     async def generate_report(
         self,
@@ -141,6 +151,14 @@ class ReportTools(BaseTool):
         ])
 
         for i, f in enumerate(findings, 1):
+            # Try to pull KB references from the enriched attribute
+            kb_refs = ""
+            if hasattr(f, "_kb_references"):
+                meta = f._kb_references
+                refs = meta.get("references", [])
+                if refs:
+                    kb_refs = "\n".join(f"- {r}" for r in refs[:5])
+
             lines.extend([
                 f"### {i}. {f.attack_type}",
                 f"",
@@ -152,8 +170,32 @@ class ReportTools(BaseTool):
                 f"- **Confidence:** {f.confidence}",
                 f"- **Status:** {f.status}",
                 f"- **Remediation:** {f.remediation or 'N/A'}",
-                f"",
             ])
+            if kb_refs:
+                lines.extend([
+                    f"- **KB References:**",
+                ])
+                lines.extend([f"  {line}" for line in kb_refs.splitlines()])
+            lines.append("")
+
+        # Standards & Compliance Footer
+        lines.extend([
+            f"---",
+            f"",
+            f"## Standards & Compliance References",
+            f"",
+            f"This assessment aligns with the following frameworks:",
+            f"- **OWASP Top 10 (2021)** — https://owasp.org/Top10/",
+            f"- **OWASP API Security Top 10 (2023)** — https://owasp.org/API-Security/",
+            f"- **NIST Cybersecurity Framework (CSF 2.0)** — https://www.nist.gov/cyberframework",
+            f"- **CIS Controls v8** — https://www.cisecurity.org/controls",
+            f"- **MITRE ATT&CK** — https://attack.mitre.org/",
+            f"- **MITRE D3FEND** — https://d3fend.mitre.org/",
+            f"- **NIST SP 800-61** — Incident Response Lifecycle",
+            f"",
+            f"For detailed methodology, see the CHAI Cybersecurity Knowledge Base.",
+            f"",
+        ])
 
         # Write report
         report_path.write_text("\n".join(lines))
@@ -199,13 +241,22 @@ class ReportTools(BaseTool):
                     "confidence": f.confidence,
                     "status": f.status,
                     "remediation": f.remediation,
+                    "kb_references": getattr(f, "_kb_references", {}),
                 }
                 for f in findings
             ],
             "summary": {
                 "total": len(findings),
                 "by_severity": {},
-            }
+            },
+            "standards_references": [
+                "OWASP Top 10 2021",
+                "OWASP API Security Top 10 2023",
+                "NIST CSF 2.0",
+                "CIS Controls v8",
+                "MITRE ATT&CK",
+                "MITRE D3FEND",
+            ],
         }
 
         # Count by severity

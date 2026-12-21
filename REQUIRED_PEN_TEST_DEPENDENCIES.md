@@ -12,6 +12,8 @@ To ensure all pen test tools in this project run successfully, make sure **all t
 - **dig** (`dig`): DNS enumeration.
 - **whatweb** (`whatweb`): Web fingerprinting and tech detection.
 - **whois** (`whois`): WHOIS lookups.
+- **curl** (`curl`): Used ubiquitously by nearly every tool for HTTP probes.
+- **ysoserial** (`ysoserial`, optional): Java deserialization payload generation. Only needed if running the `deserialization` tool with `test_type="java"`. The tool degrades gracefully when ysoserial is unavailable.
 
 You must install these tools via your system package manager or by downloading official releases/binaries for your OS.
 

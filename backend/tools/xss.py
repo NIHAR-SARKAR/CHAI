@@ -1,21 +1,32 @@
-"""Cross-Site Scripting (XSS) testing tools module."""
+"""Cross-Site Scripting (XSS) testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP A03 / CWE-79, CSP)
+- research/attack_frameworks/README.md (MITRE ATT&CK T1189)
+- research/vulnerabilities/README.md (CVE/CWE mappings)
+"""
 import logging
 import json
+import urllib.parse
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class XssTools(BaseTool):
+class XssTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "xss"
 
     @property
     def description(self) -> str:
-        return "Cross-Site Scripting (XSS) testing tools"
+        return (
+            "Cross-Site Scripting (XSS) testing tools (KB-aligned). "
+            "OWASP A03 / CWE-79: reflected, stored, DOM, header, CSP."
+        )
 
     async def run_xss(self, session_id: str, target: str, xss_type: str = "reflected", **kwargs) -> Dict[str, Any]:
         """Run XSS tests."""
@@ -48,7 +59,6 @@ class XssTools(BaseTool):
         search_url = kwargs.get("search_url", f"{target}/search")
 
         for payload in payloads:
-            import urllib.parse
             encoded = urllib.parse.quote(payload)
             cmd = f"curl -s '{search_url}?q={encoded}'"
             result = await self._execute(cmd, session_id, timeout=30)
@@ -57,7 +67,7 @@ class XssTools(BaseTool):
             if result.get("returncode") == 0:
                 stdout = result.get("stdout", "")
                 if "alert(1)" in stdout or payload in stdout:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="xss_reflected",
                         confidence=0.9,
@@ -68,11 +78,12 @@ class XssTools(BaseTool):
                         cvss_score=6.1,
                         severity="medium",
                         remediation="HTML-encode all user input before rendering in the DOM",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="xss_reflected"))
                     break
 
         if not findings:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="xss_reflected",
                 confidence=0.8,
@@ -81,7 +92,8 @@ class XssTools(BaseTool):
                 status="potential",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="xss_reflected"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -115,7 +127,7 @@ class XssTools(BaseTool):
         if get_result.get("returncode") == 0:
             stdout = get_result.get("stdout", "")
             if "script" in stdout.lower() and "alert" in stdout.lower():
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="xss_stored",
                     confidence=0.9,
@@ -126,9 +138,10 @@ class XssTools(BaseTool):
                     cvss_score=6.1,
                     severity="medium",
                     remediation="HTML-encode stored content before rendering; use CSP",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="xss_stored"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="xss_stored",
                     confidence=0.8,
@@ -137,7 +150,8 @@ class XssTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="xss_stored"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -155,7 +169,7 @@ class XssTools(BaseTool):
         if dalfox_result.get("returncode") == 0:
             stdout = dalfox_result.get("stdout", "")
             if "POC" in stdout or "Vulnerable" in stdout:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="xss_dom",
                     confidence=0.9,
@@ -165,9 +179,10 @@ class XssTools(BaseTool):
                     cvss_score=6.1,
                     severity="medium",
                     remediation="Sanitize DOM-manipulating JavaScript; avoid innerHTML with user input",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="xss_dom"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="xss_dom",
                     confidence=0.7,
@@ -176,7 +191,8 @@ class XssTools(BaseTool):
                     status="potential",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="xss_dom"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -198,7 +214,7 @@ class XssTools(BaseTool):
         if result.get("returncode") == 0:
             stdout = result.get("stdout", "")
             if payload in stdout or "alert(1)" in stdout:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="xss_header_reflected",
                     confidence=0.85,
@@ -209,9 +225,10 @@ class XssTools(BaseTool):
                     cvss_score=6.1,
                     severity="medium",
                     remediation="Encode all header values before rendering in responses",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="xss_header_reflected"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="xss_header_reflected",
                     confidence=0.8,
@@ -220,7 +237,8 @@ class XssTools(BaseTool):
                     status="potential",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="xss_header_reflected"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -237,7 +255,7 @@ class XssTools(BaseTool):
         if result.get("returncode") == 0:
             csp = result.get("stdout", "").lower()
             if not csp:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="missing_csp",
                     confidence=0.95,
@@ -247,7 +265,8 @@ class XssTools(BaseTool):
                     cvss_score=3.7,
                     severity="low",
                     remediation="Deploy a strict CSP header",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="missing_csp"))
             else:
                 weaknesses = []
                 if "unsafe-inline" in csp:
@@ -258,7 +277,7 @@ class XssTools(BaseTool):
                     weaknesses.append("wildcard (*)")
 
                 if weaknesses:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="weak_csp",
                         confidence=0.9,
@@ -268,9 +287,10 @@ class XssTools(BaseTool):
                         cvss_score=5.3,
                         severity="medium",
                         remediation="Remove unsafe-inline, unsafe-eval, and wildcards from CSP",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="weak_csp"))
                 else:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="strong_csp",
                         confidence=1.0,
@@ -279,6 +299,7 @@ class XssTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="weak_csp"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}

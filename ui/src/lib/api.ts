@@ -15,7 +15,7 @@ async function api<T>(path: string, opts?: RequestInit): Promise<T> {
 export const apiClient = {
   health: () => api<{ status: string; version: string }>('/api/health'),
   sessions: () => api<{ sessions: import('../types').Session[] }>('/api/sessions'),
-  createSession: (body: { target: string; test_type?: string; scope?: string[]; metadata?: Record<string, unknown> }) =>
+  createSession: (body: { target: string; test_type?: string; scope?: string[]; metadata?: Record<string, unknown>; context?: string }) =>
     api<{ session_id: string; target: string; status: string }>('/api/sessions', { method: 'POST', body: JSON.stringify(body) }),
   getSession: (id: string) => api<import('../types').SessionDetail>(`/api/sessions/${id}`),
   stopSession: (id: string) => api<{ status: string }>(`/api/sessions/${id}/stop`, { method: 'POST' }),

@@ -1,22 +1,33 @@
-"""Sensitive Data Exposure testing tools module."""
+"""Sensitive Data Exposure testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP A02:2021 – Cryptographic Failures)
+- research/compliance/README.md (GDPR, HIPAA, PCI DSS)
+- research/identity/README.md (Secrets management, hardcoded credentials)
+- research/vulnerabilities/README.md (CWE-798, CWE-200, CWE-319)
+"""
 import logging
 import json
 import re
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class SensitiveDataTools(BaseTool):
+class SensitiveDataTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "sensitive_data"
 
     @property
     def description(self) -> str:
-        return "Sensitive data exposure testing (secrets, PII, backups, HTTP/HTTPS)"
+        return (
+            "Sensitive data exposure testing (KB-aligned). "
+            "OWASP A02: secrets in JS, API overexposure, HTTP/HTTPS, git/backup files."
+        )
 
     async def run_sensitive_data(self, session_id: str, target: str, test_type: str = "js_secrets", **kwargs) -> Dict[str, Any]:
         """Run sensitive data exposure tests."""
@@ -40,7 +51,7 @@ class SensitiveDataTools(BaseTool):
         # Get JS file URLs from the main page
         cmd_js_urls = (
             f"curl -s {target} | grep -oE 'src=\"[^\"]+\\.js\"' | "
-            f"sed 's/src=\"//;s/\"//'"
+            f"sed 's/src=\"//;s/\"//\"'"
         )
         result_urls = await self._execute(cmd_js_urls, session_id, timeout=30)
         raw["js_urls"] = result_urls
@@ -70,11 +81,11 @@ class SensitiveDataTools(BaseTool):
                     content = result_content.get("stdout", "")
                     for secret_type, pattern in patterns:
                         matches = re.findall(pattern, content, re.IGNORECASE)
-                        for match in matches[:3]:  # Limit matches per file
+                        for match in matches[:3]:
                             secrets_found.append(f"{secret_type} in {js_file}: {str(match)[:50]}")
 
         if secrets_found:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="secrets_in_js",
                 confidence=0.9,
@@ -84,9 +95,10 @@ class SensitiveDataTools(BaseTool):
                 cvss_score=7.5,
                 severity="high",
                 remediation="Remove secrets from client-side code; use environment variables and backend proxies",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="secrets_in_js"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="secrets_in_js",
                 confidence=0.9,
@@ -95,7 +107,8 @@ class SensitiveDataTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="secrets_in_js"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -123,7 +136,7 @@ class SensitiveDataTools(BaseTool):
                 found = [f for f in sensitive_fields if f in response_str]
 
                 if found:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="api_overexposure",
                         confidence=0.95,
@@ -133,9 +146,10 @@ class SensitiveDataTools(BaseTool):
                         cvss_score=7.5,
                         severity="high",
                         remediation="Filter sensitive fields from API responses; never return password hashes",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="api_overexposure"))
                 else:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="api_overexposure",
                         confidence=0.9,
@@ -144,9 +158,10 @@ class SensitiveDataTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="api_overexposure"))
             except json.JSONDecodeError:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="api_overexposure",
                     confidence=0.5,
@@ -155,7 +170,8 @@ class SensitiveDataTools(BaseTool):
                     status="potential",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="api_overexposure"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -178,7 +194,7 @@ class SensitiveDataTools(BaseTool):
             stdout = result_http.get("stdout", "")
             if "301" in stdout or "302" in stdout or "location: https" in stdout.lower():
                 redirects = True
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="http_redirect",
                     confidence=1.0,
@@ -187,9 +203,10 @@ class SensitiveDataTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="http_https"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="http_no_redirect",
                     confidence=0.9,
@@ -199,7 +216,8 @@ class SensitiveDataTools(BaseTool):
                     cvss_score=5.3,
                     severity="medium",
                     remediation="Enforce 301 redirect from HTTP to HTTPS on all endpoints",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="http_https"))
 
         # Check HSTS
         cmd_hsts = f"curl -sI 'https://{host}' | grep -i 'strict-transport'"
@@ -209,7 +227,7 @@ class SensitiveDataTools(BaseTool):
         if result_hsts.get("returncode") == 0:
             hsts = result_hsts.get("stdout", "").strip()
             if not hsts:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="missing_hsts",
                     confidence=0.9,
@@ -219,9 +237,10 @@ class SensitiveDataTools(BaseTool):
                     cvss_score=3.7,
                     severity="low",
                     remediation="Add Strict-Transport-Security header with max-age >= 31536000",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="missing_hsts"))
             else:
-                findings.append(Finding(
+                f = Finding(
                     session_id=session_id,
                     attack_type="hsts_present",
                     confidence=1.0,
@@ -230,7 +249,8 @@ class SensitiveDataTools(BaseTool):
                     status="confirmed",
                     cvss_score=0.0,
                     severity="info",
-                ))
+                )
+                findings.append(self.enrich_finding(f, attack_type="missing_hsts"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -259,7 +279,7 @@ class SensitiveDataTools(BaseTool):
                     exposed.append(file_path)
 
         if exposed:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="sensitive_file_exposure",
                 confidence=0.95,
@@ -269,9 +289,10 @@ class SensitiveDataTools(BaseTool):
                 cvss_score=7.5,
                 severity="high",
                 remediation="Remove or restrict access to .env, .git, and backup files",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="sensitive_file_exposure"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="sensitive_file_exposure",
                 confidence=0.95,
@@ -280,6 +301,7 @@ class SensitiveDataTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="sensitive_file_exposure"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}

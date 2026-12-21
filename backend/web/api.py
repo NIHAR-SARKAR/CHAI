@@ -34,6 +34,7 @@ class CreateSessionBody(BaseModel):
     test_type: str = "web_app"
     scope: List[str] = []
     metadata: Dict[str, Any] = {}
+    context: str = ""
 
 
 class ScanBody(BaseModel):
@@ -167,6 +168,7 @@ async def create_session(body: CreateSessionBody):
         test_type=body.test_type,
         scope=body.scope,
         metadata=body.metadata,
+        context=body.context,
     )
 
     # Gather basic server/network info in the background for web targets

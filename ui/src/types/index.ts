@@ -8,6 +8,7 @@ export interface Session {
   created_at: string;
   updated_at: string;
   metadata?: Record<string, unknown>;
+  context?: string;
 }
 
 export interface Finding {

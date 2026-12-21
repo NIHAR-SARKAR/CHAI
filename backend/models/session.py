@@ -32,3 +32,4 @@ class Session(BaseModel):
     updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     findings_count: int = 0
     metadata: dict[str, Any] = Field(default_factory=dict)
+    context: str = ""  # User-provided context about the target (tech stack, auth, infra, etc.)

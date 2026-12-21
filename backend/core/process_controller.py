@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class ProcessController:
-    def __init__(self, config, wsl_adapter=None, sudo_handler=None):
+    def __init__(self, config, wsl_adapter=None, sudo_handler=None, session_manager=None):
         self._config = config
         self._sandbox_user = config.paths.sandbox_user
         self._firejail_profile = config.paths.firejail_profile
@@ -21,6 +21,66 @@ class ProcessController:
         self._default_timeout = config.sandbox.command_timeout
         self._wsl = wsl_adapter
         self._sudo = sudo_handler
+        self._session = session_manager
+        # Live subprocess registry: {session_id: set[asyncio.subprocess.Process]}.
+        # Lets emergency_stop actually terminate running work, which the old
+        # PID-only path could not (PIDs were never recorded).
+        self._active: Dict[str, set] = {}
+
+    def _register(self, session_id: str, process) -> None:
+        self._active.setdefault(session_id, set()).add(process)
+
+    def _unregister(self, session_id: str, process) -> None:
+        procs = self._active.get(session_id)
+        if procs:
+            procs.discard(process)
+            if not procs:
+                self._active.pop(session_id, None)
+
+    async def _record_pid(self, session_id: str, pid: int, command: str) -> None:
+        """Persist a running PID so get_running_pids() reflects reality."""
+        if self._session and isinstance(pid, int) and pid > 0:
+            try:
+                await self._session.record_process(session_id, pid, command)
+            except Exception as e:
+                logger.debug(f"[{session_id}] record_process failed: {e}")
+
+    async def _remove_pid(self, session_id: str, pid: int) -> None:
+        if self._session and isinstance(pid, int) and pid > 0:
+            try:
+                await self._session.remove_process(session_id, pid)
+            except Exception as e:
+                logger.debug(f"[{session_id}] remove_process failed: {e}")
+
+    async def terminate_session(self, session_id: str) -> int:
+        """Terminate every live subprocess tracked for a session.
+
+        Returns the number of processes signalled. Works cross-platform:
+        terminates the tracked asyncio subprocess (the outer wsl.exe process on
+        Windows), which, combined with the WSL ``timeout`` wrapper, stops the
+        session's work.
+        """
+        procs = list(self._active.get(session_id, set()))
+        count = 0
+        for process in procs:
+            try:
+                if process.returncode is None:
+                    process.terminate()
+                    count += 1
+                    try:
+                        await asyncio.wait_for(process.wait(), timeout=3)
+                    except asyncio.TimeoutError:
+                        try:
+                            process.kill()
+                        except (ProcessLookupError, OSError):
+                            pass
+            except (ProcessLookupError, OSError) as e:
+                logger.debug(f"[{session_id}] terminate failed for pid: {e}")
+            finally:
+                self._unregister(session_id, process)
+                await self._remove_pid(session_id, getattr(process, "pid", -1))
+        logger.warning(f"[{session_id}] terminate_session signalled {count} process(es)")
+        return count
 
     async def run(
         self,
@@ -64,13 +124,45 @@ class ProcessController:
                     working_dir=working_dir,
                 )
             logger.info(f"[{session_id}] Routing command through WSL")
+
+            async def _reg(p):
+                self._register(session_id, p)
+                await self._record_pid(session_id, p.pid, command)
+
+            async def _unreg(p):
+                self._unregister(session_id, p)
+                await self._remove_pid(session_id, p.pid)
+
             return await self._wsl.run(
                 command=command,
                 session_id=session_id,
                 timeout=timeout,
                 working_dir=working_dir,
                 env_vars=env_vars,
+                register=_reg,
+                unregister=_unreg,
             )
+
+        # ── Windows guard (C4): sandboxed execution requires WSL on Windows ──
+        # Historically this path fell through to a literal `firejail ...`
+        # command, which does not exist on Windows and failed every tool.
+        if sys.platform == "win32" and sandbox_level in ("firejail", "cgroups", "chroot"):
+            msg = (
+                "Sandboxed execution requires WSL on Windows, but WSL is not active "
+                "(set wsl.enabled: true and install a distro, or run on Linux). "
+                "Refusing to run unsandboxed."
+            )
+            logger.error(f"[{session_id}] {msg}")
+            return {
+                "stdout": "",
+                "stderr": msg,
+                "returncode": -1,
+                "duration_ms": 0,
+                "pid": -1,
+                "command": command,
+                "sandbox_level": sandbox_level,
+                "error": "wsl_required",
+            }
 
         # Build the wrapped command based on sandbox level
         wrapped_cmd = self._wrap_command(command, sandbox_level, max_ram_mb)
@@ -94,8 +186,12 @@ class ProcessController:
                 preexec_fn=self._preexec_fn if sandbox_level == "cgroups" else None,
             )
 
-            # Record PID for session tracking
+            # Record PID for session tracking (C2): both in the live registry
+            # (so terminate_session can kill it) and the DB (so get_running_pids
+            # is accurate).
             pid = process.pid
+            self._register(session_id, process)
+            await self._record_pid(session_id, pid, command)
 
             # Wait for completion with timeout
             try:
@@ -104,6 +200,8 @@ class ProcessController:
                     timeout=timeout,
                 )
                 duration_ms = int((time.monotonic() - start_time) * 1000)
+                self._unregister(session_id, process)
+                await self._remove_pid(session_id, pid)
 
                 result = {
                     "stdout": stdout.decode("utf-8", errors="replace"),
@@ -134,6 +232,8 @@ class ProcessController:
                     pass
 
                 duration_ms = int((time.monotonic() - start_time) * 1000)
+                self._unregister(session_id, process)
+                await self._remove_pid(session_id, pid)
                 logger.warning(f"[{session_id}] Command timed out after {timeout}s")
 
                 return {

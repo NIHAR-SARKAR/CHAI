@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     findings_count  INTEGER DEFAULT 0,
+    context         TEXT DEFAULT '',
     metadata        TEXT DEFAULT '{}'
 );
 

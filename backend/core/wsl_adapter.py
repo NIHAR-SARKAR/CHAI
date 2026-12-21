@@ -215,10 +215,16 @@ class WSLAdapter:
         timeout: int,
         working_dir: Optional[str] = None,
         env_vars: Optional[Dict[str, str]] = None,
+        register=None,
+        unregister=None,
     ) -> Dict[str, Any]:
         """
         Execute a command inside WSL using asyncio subprocess.
         Returns the same shape as ProcessController.run().
+
+        ``register``/``unregister`` are optional callables invoked with the
+        live subprocess so the owner (ProcessController) can track and
+        terminate it.
         """
         import time
 
@@ -242,12 +248,22 @@ class WSLAdapter:
             )
 
             pid = process.pid
+            if register:
+                try:
+                    await register(process)
+                except Exception as e:
+                    logger.debug(f"[{session_id}] WSL register hook failed: {e}")
             try:
                 stdout, stderr = await asyncio.wait_for(
                     process.communicate(),
                     timeout=timeout,
                 )
                 duration_ms = int((time.monotonic() - start_time) * 1000)
+                if unregister:
+                    try:
+                        await unregister(process)
+                    except Exception as e:
+                        logger.debug(f"[{session_id}] WSL unregister hook failed: {e}")
                 return {
                     "stdout": stdout.decode("utf-8", errors="replace"),
                     "stderr": stderr.decode("utf-8", errors="replace"),
@@ -263,6 +279,11 @@ class WSLAdapter:
                     await process.wait()
                 except (ProcessLookupError, OSError):
                     pass
+                if unregister:
+                    try:
+                        await unregister(process)
+                    except Exception as e:
+                        logger.debug(f"[{session_id}] WSL unregister hook failed: {e}")
                 duration_ms = int((time.monotonic() - start_time) * 1000)
                 logger.warning(f"[{session_id}] WSL command timed out after {timeout}s")
                 return {

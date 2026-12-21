@@ -1,21 +1,31 @@
-"""Rate Limiting & DoS Protection testing tools module."""
+"""Rate Limiting & DoS Protection testing tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/web_security/README.md (OWASP API4:2023 – Unrestricted Resource Consumption)
+- research/network_security/README.md (DDoS, firewalls, rate limiting)
+- research/vulnerabilities/README.md (CWE-307, CWE-770)
+"""
 import logging
 import asyncio
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 
 logger = logging.getLogger(__name__)
 
 
-class RateLimitTools(BaseTool):
+class RateLimitTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "rate_limit"
 
     @property
     def description(self) -> str:
-        return "Rate limiting and DoS protection testing"
+        return (
+            "Rate limiting and DoS protection testing (KB-aligned). "
+            "OWASP API4: login/API rate limits and header bypass."
+        )
 
     async def run_rate_limit(self, session_id: str, target: str, test_type: str = "login", **kwargs) -> Dict[str, Any]:
         """Run rate limiting tests."""
@@ -62,7 +72,7 @@ class RateLimitTools(BaseTool):
         raw["block_at"] = block_at
 
         if not blocked:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="missing_rate_limit_login",
                 confidence=0.9,
@@ -72,9 +82,10 @@ class RateLimitTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Implement rate limiting and account lockout after <=10 failed attempts",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="missing_rate_limit_login"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="rate_limit_login",
                 confidence=1.0,
@@ -83,7 +94,8 @@ class RateLimitTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="missing_rate_limit_login"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -123,7 +135,7 @@ class RateLimitTools(BaseTool):
         raw["block_at"] = block_at
 
         if not blocked:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="missing_rate_limit_api",
                 confidence=0.85,
@@ -133,9 +145,10 @@ class RateLimitTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Implement API rate limiting per client/IP/token",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="missing_rate_limit_api"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="rate_limit_api",
                 confidence=1.0,
@@ -144,7 +157,8 @@ class RateLimitTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="missing_rate_limit_api"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}
 
@@ -184,7 +198,7 @@ class RateLimitTools(BaseTool):
         raw["block_at"] = block_at
 
         if not blocked:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="rate_limit_bypass",
                 confidence=0.9,
@@ -194,9 +208,10 @@ class RateLimitTools(BaseTool):
                 cvss_score=5.3,
                 severity="medium",
                 remediation="Rate limit by authenticated user/token, not by spoofable IP headers",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="rate_limit_bypass"))
         else:
-            findings.append(Finding(
+            f = Finding(
                 session_id=session_id,
                 attack_type="rate_limit_bypass",
                 confidence=1.0,
@@ -205,6 +220,7 @@ class RateLimitTools(BaseTool):
                 status="confirmed",
                 cvss_score=0.0,
                 severity="info",
-            ))
+            )
+            findings.append(self.enrich_finding(f, attack_type="rate_limit_bypass"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": raw}

@@ -1,23 +1,32 @@
-"""Scanning tools module."""
+"""Scanning tools module — KB-aligned edition.
+
+Enriches findings with references from:
+- research/vulnerabilities/README.md (CVE, NVD, CVSS, CWE)
+- research/security_tools/README.md (Nuclei, Nessus, OpenVAS)
+"""
 import logging
 import json
 from typing import Dict, Any, List
 from models.session import Finding
 from tools.base import BaseTool
+from tools.kb_integration import KbEnrichedMixin
 from utils.output_parser import OutputParser
 from utils.cvss_calculator import CVSSCalculator
 
 logger = logging.getLogger(__name__)
 
 
-class ScanTools(BaseTool):
+class ScanTools(BaseTool, KbEnrichedMixin):
     @property
     def tool_name(self) -> str:
         return "scan"
 
     @property
     def description(self) -> str:
-        return "Vulnerability and port scanning tools"
+        return (
+            "Vulnerability and port scanning tools (KB-aligned). "
+            "Maps findings to CVE/NVD/CVSS/CWE per research/vulnerabilities/README.md."
+        )
 
     async def run_scan(self, session_id: str, target: str, scanner: str = "nuclei", **kwargs) -> Dict[str, Any]:
         """Run vulnerability scan."""
@@ -31,17 +40,19 @@ class ScanTools(BaseTool):
                 parsed = OutputParser.parse_nuclei(result.get("stdout", ""))
                 for p in parsed:
                     severity = p.get("severity", "info")
-                    cvss = CVSSCalculator.from_finding(p.get("template", "unknown"))
-                    findings.append(Finding(
+                    template = p.get("template", "unknown")
+                    cvss = CVSSCalculator.from_finding(template)
+                    f = Finding(
                         session_id=session_id,
-                        attack_type=p.get("template", "unknown"),
+                        attack_type=template,
                         confidence=0.8,
                         endpoint=p.get("host", target),
-                        evidence=f"Nuclei template: {p.get('template', 'unknown')}, matched: {p.get('matched', '')}",
+                        evidence=f"Nuclei template: {template}, matched: {p.get('matched', '')}",
                         status="confirmed",
                         cvss_score=cvss,
                         severity=severity,
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type=template))
 
         elif scanner == "nmap":
             ports = kwargs.get("ports", "1-65535")
@@ -51,7 +62,7 @@ class ScanTools(BaseTool):
             if result.get("returncode") == 0:
                 parsed = OutputParser.parse_nmap(result.get("stdout", ""))
                 for p in parsed:
-                    findings.append(Finding(
+                    f = Finding(
                         session_id=session_id,
                         attack_type="port_discovery",
                         confidence=1.0,
@@ -60,6 +71,7 @@ class ScanTools(BaseTool):
                         status="confirmed",
                         cvss_score=0.0,
                         severity="info",
-                    ))
+                    )
+                    findings.append(self.enrich_finding(f, attack_type="port_discovery"))
 
         return {"findings": [f.model_dump() for f in findings], "raw": {scanner: result}}

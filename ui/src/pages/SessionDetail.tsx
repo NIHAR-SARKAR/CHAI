@@ -172,14 +172,17 @@ export default function SessionDetail() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="card space-y-3">
             <h3 className="text-sm font-semibold">Session Info</h3>
-            <div className="grid grid-cols-2 gap-3 text-sm">
-              <div><span className="text-text3 text-xs block">Target</span>{s.target}</div>
-              <div><span className="text-text3 text-xs block">Type</span>{s.test_type}</div>
-              <div><span className="text-text3 text-xs block">Status</span>{statusBadge(s.status)}</div>
-              <div><span className="text-text3 text-xs block">Findings</span>{findings.length}</div>
-              <div className="col-span-2"><span className="text-text3 text-xs block">Scope</span>{(s.scope || []).join(', ') || '-'}</div>
-              <div><span className="text-text3 text-xs block">Created</span><span className="flex items-center gap-1 text-text2"><Clock size={12} />{new Date(s.created_at).toLocaleString()}</span></div>
-            </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div><span className="text-text3 text-xs block">Target</span>{s.target}</div>
+                <div><span className="text-text3 text-xs block">Type</span>{s.test_type}</div>
+                <div><span className="text-text3 text-xs block">Status</span>{statusBadge(s.status)}</div>
+                <div><span className="text-text3 text-xs block">Findings</span>{findings.length}</div>
+                <div className="col-span-2"><span className="text-text3 text-xs block">Scope</span>{(s.scope || []).join(', ') || '-'}</div>
+                {s.context && (
+                  <div className="col-span-2"><span className="text-text3 text-xs block">Context</span><span className="text-text2 whitespace-pre-wrap">{s.context}</span></div>
+                )}
+                <div><span className="text-text3 text-xs block">Created</span><span className="flex items-center gap-1 text-text2"><Clock size={12} />{new Date(s.created_at).toLocaleString()}</span></div>
+              </div>
           </div>
           <div className="card space-y-3">
             <h3 className="text-sm font-semibold">Findings Summary</h3>

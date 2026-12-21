@@ -18,6 +18,7 @@ SESSION: {session_id}
 PHASE: {phase} of {max_phases}
 TARGET: {target}
 SCOPE: {scope}
+USER CONTEXT: {context}
 ALREADY TESTED: {already_tested}
 CONFIRMED FINDINGS: {confirmed_findings}
 CANDIDATE NEXT ACTIONS (from KB): {candidate_actions}
